@@ -20,19 +20,25 @@ nonisolated enum Keychain {
         }
     }
 
+    /// Stores `data`, updating an existing item in place so a failure never loses the previous value.
     static func set(_ data: Data, for account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
+        let update: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
 
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            let addStatus = SecItemAdd(query.merging(update) { $1 } as CFDictionary, nil)
+            guard addStatus == errSecSuccess else { throw KeychainError.unexpectedStatus(addStatus) }
+        } else if status != errSecSuccess {
+            throw KeychainError.unexpectedStatus(status)
+        }
     }
 
     static func set(_ string: String, for account: String) throws {

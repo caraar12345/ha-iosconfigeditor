@@ -92,8 +92,9 @@ final class IdentityStore {
             publicKey: SSHWire.ecdsaP256AuthorizedKeyLine(blob: blob, comment: Self.comment(for: name))
         )
         // `dataRepresentation` is an encrypted handle only this device's Secure Enclave can use.
-        try Keychain.set(key.dataRepresentation, for: identity.keychainAccount)
-        add(identity)
+        try add(identity) {
+            try Keychain.set(key.dataRepresentation, for: identity.keychainAccount)
+        }
     }
 
     /// Generates an Ed25519 key in software (works everywhere, including the Simulator).
@@ -116,11 +117,10 @@ final class IdentityStore {
         try storePrivateKey(name: name, pem: pem, passphrase: passphrase, publicKey: publicKey)
     }
 
-    func delete(_ identity: SSHIdentity) {
+    func delete(_ identity: SSHIdentity) throws {
+        try commit(identities.filter { $0.id != identity.id })
         Keychain.delete(identity.keychainAccount)
         Keychain.delete(identity.passphraseAccount)
-        identities.removeAll { $0.id == identity.id }
-        save()
     }
 
     /// Loads the secret material for `identity` and wraps it as a credential for the SFTP layer.
@@ -152,25 +152,32 @@ final class IdentityStore {
 
     private func storePrivateKey(name: String, pem: String, passphrase: String?, publicKey: String) throws {
         let identity = SSHIdentity(name: name, kind: .privateKey, publicKey: publicKey)
-        try Keychain.set(pem, for: identity.keychainAccount)
-        if let passphrase {
-            try Keychain.set(passphrase, for: identity.passphraseAccount)
+        try add(identity) {
+            try Keychain.set(pem, for: identity.keychainAccount)
+            if let passphrase {
+                try Keychain.set(passphrase, for: identity.passphraseAccount)
+            }
         }
-        add(identity)
     }
 
-    private func add(_ identity: SSHIdentity) {
-        identities.append(identity)
-        save()
-    }
-
-    private func save() {
+    /// Stores the identity's secrets, then its metadata. If either step fails, the secrets just written are
+    /// removed and `identities` is left unchanged, so no half-created key is left behind.
+    private func add(_ identity: SSHIdentity, storingSecrets storeSecrets: () throws -> Void) throws {
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(identities).write(to: fileURL, options: .atomic)
+            try storeSecrets()
+            try commit(identities + [identity])
         } catch {
-            assertionFailure("Failed to save identities: \(error)")
+            Keychain.delete(identity.keychainAccount)
+            Keychain.delete(identity.passphraseAccount)
+            throw error
         }
+    }
+
+    /// Writes `updated` to disk and only then publishes it, so a failed write leaves `identities` unchanged.
+    private func commit(_ updated: [SSHIdentity]) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(updated).write(to: fileURL, options: .atomic)
+        identities = updated
     }
 
     private static func comment(for name: String) -> String {

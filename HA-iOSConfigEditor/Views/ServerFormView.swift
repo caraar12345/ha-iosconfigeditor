@@ -9,6 +9,7 @@ struct ServerFormView: View {
     @State private var server: ServerProfile
     @State private var password = ""
     @State private var showingKeys = false
+    @State private var errorMessage: String?
     private let isNew: Bool
 
     init(server: ServerProfile?) {
@@ -69,8 +70,12 @@ struct ServerFormView: View {
                 if !isNew {
                     Section {
                         Button("Delete Server", role: .destructive) {
-                            servers.delete(server)
-                            dismiss()
+                            do {
+                                try servers.delete(server)
+                                dismiss()
+                            } catch {
+                                errorMessage = RemoteSession.describe(error)
+                            }
                         }
                     }
                 }
@@ -89,20 +94,31 @@ struct ServerFormView: View {
             .sheet(isPresented: $showingKeys) {
                 NavigationStack { KeysView() }
             }
+            .alert("Couldn't Save Server", isPresented: .constant(errorMessage != nil), presenting: errorMessage) { _ in
+                Button("OK") { errorMessage = nil }
+            } message: { message in
+                Text(message)
+            }
             .onAppear {
                 password = (try? Keychain.string(for: server.passwordAccount)) ?? ""
             }
         }
     }
 
+    /// Stores the password first: if that fails the profile isn't saved and the form stays open for a retry.
     private func save() {
         if server.startPath.isEmpty { server.startPath = "/" }
-        if server.authentication == .password {
-            try? Keychain.set(password, for: server.passwordAccount)
-        } else {
-            Keychain.delete(server.passwordAccount)
+        do {
+            if server.authentication == .password {
+                try Keychain.set(password, for: server.passwordAccount)
+            }
+            try servers.upsert(server)
+            if server.authentication != .password {
+                Keychain.delete(server.passwordAccount)
+            }
+            dismiss()
+        } catch {
+            errorMessage = RemoteSession.describe(error)
         }
-        servers.upsert(server)
-        dismiss()
     }
 }

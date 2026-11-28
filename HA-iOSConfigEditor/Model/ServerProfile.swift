@@ -41,27 +41,25 @@ final class ServerStore {
         servers.first { $0.id == id }
     }
 
-    func upsert(_ server: ServerProfile) {
-        if let index = servers.firstIndex(where: { $0.id == server.id }) {
-            servers[index] = server
+    func upsert(_ server: ServerProfile) throws {
+        var updated = servers
+        if let index = updated.firstIndex(where: { $0.id == server.id }) {
+            updated[index] = server
         } else {
-            servers.append(server)
+            updated.append(server)
         }
-        save()
+        try commit(updated)
     }
 
-    func delete(_ server: ServerProfile) {
+    func delete(_ server: ServerProfile) throws {
+        try commit(servers.filter { $0.id != server.id })
         Keychain.delete(server.passwordAccount)
-        servers.removeAll { $0.id == server.id }
-        save()
     }
 
-    private func save() {
-        do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(servers).write(to: fileURL, options: .atomic)
-        } catch {
-            assertionFailure("Failed to save servers: \(error)")
-        }
+    /// Writes `updated` to disk and only then publishes it, so a failed write leaves `servers` unchanged.
+    private func commit(_ updated: [ServerProfile]) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(updated).write(to: fileURL, options: .atomic)
+        servers = updated
     }
 }

@@ -52,8 +52,15 @@ final class RemoteSession {
 
     /// Records the fingerprint the user confirmed, then connects for real.
     func trustHostKey(_ fingerprint: String) async {
-        server.trustedHostKey = fingerprint
-        servers.upsert(server)
+        var trusted = server
+        trusted.trustedHostKey = fingerprint
+        do {
+            try servers.upsert(trusted)
+        } catch {
+            state = .failed("Couldn't save the trusted host key: \(Self.describe(error))")
+            return
+        }
+        server = trusted
         await connect()
     }
 

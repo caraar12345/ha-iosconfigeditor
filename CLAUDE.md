@@ -41,7 +41,14 @@ Remote: `git@github.com:caraar12345/ha-iosconfigeditor.git` (public). Issues are
 - **Saves:** write `.<name>.haedit-<id>` next to the file, then `posix-rename` over it (falls back to
   `SFTPRename` with overwrite/atomic/native), keeping the original's permission bits. Symlinks are
   written in place so the link survives. A `RemoteFileStamp` (size + mtime) taken at open detects
-  edits made on the server since; the user can overwrite, reload or cancel.
+  edits made on the server since; the user can overwrite, reload or cancel. The stamp a save returns
+  is read from the written file's own handle (`SFTPFStat`) before the rename, never by stat-ing the
+  path afterwards, which could pick up another writer's version.
+- **Persistence is transactional:** `ServerStore` and `IdentityStore` write the new collection to disk
+  first and only then update memory, and they throw on failure. Creating an identity stores its
+  Keychain secrets first and deletes them again if anything fails. `Keychain.set` updates in place
+  (`SecItemUpdate`, falling back to `SecItemAdd`), so a failed write never loses the old secret. The
+  UI shows these errors rather than dismissing.
 - **Host keys:** trust-on-first-use, `SHA256:` fingerprint (same format as `ssh-keygen -lf`), stored on
   the `ServerProfile`; a mismatch refuses to connect.
 - **Secrets** (passwords, private keys, Secure Enclave key handles) only in the Keychain, never in

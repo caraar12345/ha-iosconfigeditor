@@ -46,7 +46,8 @@ struct FileEditorView: View {
             .confirmationDialog("Discard unsaved changes?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
                 Button("Save and Close") {
                     Task {
-                        if await save(force: false) { dismiss() }
+                        // Stay open if anything was typed while the save was in flight.
+                        if await save(force: false), !isDirty { dismiss() }
                     }
                 }
                 Button("Discard Changes", role: .destructive) { dismiss() }

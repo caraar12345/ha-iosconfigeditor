@@ -7,6 +7,8 @@ struct DirectoryView: View {
 
     @State private var items: [RemoteItem]?
     @State private var error: String?
+    /// A refresh that failed while an earlier listing is still on screen.
+    @State private var refreshError: String?
     @State private var showHidden = false
     @State private var searchText = ""
 
@@ -44,6 +46,15 @@ struct DirectoryView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        .alert("Couldn't Refresh Folder", isPresented: .constant(refreshError != nil), presenting: refreshError) { _ in
+            Button("Try Again") {
+                refreshError = nil
+                Task { await load() }
+            }
+            Button("OK", role: .cancel) { refreshError = nil }
+        } message: { message in
+            Text("\(message)\n\nThe list shown may be out of date.")
+        }
     }
 
     private func filtered(_ items: [RemoteItem]) -> [RemoteItem] {
@@ -89,7 +100,11 @@ struct DirectoryView: View {
             items = try await session.withReconnect { try await $0.listDirectory(path) }
             error = nil
         } catch {
-            self.error = RemoteSession.describe(error)
+            if items == nil {
+                self.error = RemoteSession.describe(error)
+            } else {
+                refreshError = RemoteSession.describe(error)
+            }
         }
     }
 }

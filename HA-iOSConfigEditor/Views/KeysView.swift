@@ -11,6 +11,7 @@ struct KeysView: View {
     }
 
     @State private var newKey: NewKey?
+    @State private var errorMessage: String?
 
     var body: some View {
         List {
@@ -36,7 +37,12 @@ struct KeysView: View {
                 }
             }
             .onDelete { offsets in
-                for index in offsets { identities.delete(identities.identities[index]) }
+                let doomed = offsets.map { identities.identities[$0] }
+                do {
+                    for identity in doomed { try identities.delete(identity) }
+                } catch {
+                    errorMessage = RemoteSession.describe(error)
+                }
             }
         }
         .navigationTitle("SSH Keys")
@@ -58,6 +64,11 @@ struct KeysView: View {
         }
         .sheet(item: $newKey) { kind in
             NavigationStack { NewKeyForm(kind: kind) }
+        }
+        .alert("Couldn't Delete Key", isPresented: .constant(errorMessage != nil), presenting: errorMessage) { _ in
+            Button("OK") { errorMessage = nil }
+        } message: { message in
+            Text(message)
         }
     }
 

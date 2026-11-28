@@ -202,7 +202,7 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
 
             let linkAttributes = try SFTPStat(sftp: sftp, path: path, statType: .linkStat)
             if Self.fileType(linkAttributes) == .symbolicLink {
-                try Self.write(data, to: path, sftp: sftp, flags: [.write, .truncate], mode: .serverDefault)
+                return try Self.write(data, to: path, sftp: sftp, flags: [.write, .truncate], mode: .serverDefault)
             } else {
                 let mode = LibSSH2SFTPPOSIXPermissions(rawValue: current.permissions.rawValue & 0o7777)
                 let directory = (path as NSString).deletingLastPathComponent
@@ -210,16 +210,15 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
                 let temporaryPath = Self.join(directory, ".\(name).haedit-\(UUID().uuidString.prefix(8))")
 
                 do {
-                    try Self.write(data, to: temporaryPath, sftp: sftp, flags: [.write, .create, .exclusive], mode: mode)
+                    // Rename keeps the inode, so this stamp still describes the file at `path` afterwards.
+                    let stamp = try Self.write(data, to: temporaryPath, sftp: sftp, flags: [.write, .create, .exclusive], mode: mode)
                     try Self.replace(path, with: temporaryPath, sftp: sftp)
+                    return stamp
                 } catch {
                     try? SFTPUnlink(sftp: sftp, filename: temporaryPath)
                     throw error
                 }
             }
-
-            let saved = try SFTPStat(sftp: sftp, path: path, statType: .stat)
-            return RemoteFileStamp(size: saved.fileSize, modificationTime: saved.modificationTime)
         }
     }
 
@@ -279,13 +278,15 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
         return "SHA256:\(base64)"
     }
 
+    /// Writes `data` and returns the stamp of exactly what was written, read from the open handle so a
+    /// concurrent writer replacing `path` afterwards can't be mistaken for this save.
     private static func write(
         _ data: Data,
         to path: String,
         sftp: LibSSH2SFTP,
         flags: LibSSH2SFTPFileOpenFlags,
         mode: LibSSH2SFTPPOSIXPermissions
-    ) throws {
+    ) throws -> RemoteFileStamp {
         let handle = try SFTPOpen(sftp: sftp, filename: path, flags: flags, mode: mode, openType: .file)
         defer { try? SFTPCloseHandle(handle: handle) }
 
@@ -296,6 +297,9 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
         }
         // Not every server supports the fsync extension; the rename below is what makes the save safe.
         try? SFTPFSync(handle: handle)
+
+        let written = try SFTPFStat(handle: handle)
+        return RemoteFileStamp(size: written.fileSize, modificationTime: written.modificationTime)
     }
 
     /// Atomically replaces `path` with `temporaryPath`, preferring OpenSSH's posix-rename extension.

@@ -1,0 +1,51 @@
+{
+  "originHash" : "b88fa41da12ae925bc65eeaa0164b6c787938e2bb6fc143d39437acf3f1d85c1",
+  "pins" : [
+    {
+      "identity" : "pathworks",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RuiNelson/PathWorks.git",
+      "state" : {
+        "revision" : "e52356bcbf7d7103fd14938924e87bfc46bcac6a",
+        "version" : "2.1.0"
+      }
+    },
+    {
+      "identity" : "runestone",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:simonbs/runestone",
+      "state" : {
+        "branch" : "main",
+        "revision" : "d8d4a27152bc6981fef5a5daf8947e01a56514d7"
+      }
+    },
+    {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log.git",
+      "state" : {
+        "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
+        "version" : "1.17.2"
+      }
+    },
+    {
+      "identity" : "swiftsftp",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:RuiNelson/SwiftSFTP",
+      "state" : {
+        "revision" : "c2c468cb1618144a37b6c842c92311d69a43c5ea",
+        "version" : "3.24.0"
+      }
+    },
+    {
+      "identity" : "treesitterlanguages",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:simonbs/TreeSitterLanguages",
+      "state" : {
+        "branch" : "main",
+        "revision" : "0e7dc0e1791fdb3be615e1873f17446e7e0694dd"
+      }
+    }
+  ],
+  "version" : 3
+}

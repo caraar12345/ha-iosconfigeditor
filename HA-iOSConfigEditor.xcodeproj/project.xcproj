@@ -10,6 +10,23 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "git@github.com:simonbs/runestone",
+      "version": { "branch": "main" },
+    }, {
+      "kind": "remote",
+      "repository": "git@github.com:simonbs/TreeSitterLanguages",
+      "version": { "branch": "main" },
+    }, {
+      "kind": "remote",
+      "repository": "git@github.com:RuiNelson/SwiftSFTP",
+      "version": {
+        "up-to-next-major-version": "3.24.0",
+      },
+    },
+  ],
   "files": [
     { "kind": "folder", "path": "HA-iOSConfigEditor", "target-membership": [ "HA-iOSConfigEditor" ] },
     {
@@ -31,6 +48,225 @@
         "frameworks",
         "resources",
       ],
+      "package-product-members": [
+        {
+          "package": "SwiftSFTP",
+          "product-name": "SwiftSFTPStatic",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterAstroRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterBashRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterBicepRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCMakeRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCPPRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCSSRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCSharpRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterCommentRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterDartRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterDiffRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterElixirRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterElmRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterFishRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterGlimmerRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterGoRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterHCLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterHTMLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterHaskellRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJSDocRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJSON5Runestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJSONRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJavaRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJavaScriptRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterJuliaRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterLaTeXRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterLuaRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterMarkdownInlineRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterMarkdownRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterNixRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterOCamlRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterObjectiveCRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterPHPRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterPascalRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterPerlRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterProtoRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterPythonRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterRRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterRegexRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterRubyRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterRustRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterSCSSRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterSQLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterScalaRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterSvelteRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterSwiftRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterTOMLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterTSXRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterTypeScriptRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterXMLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "TreeSitterLanguages",
+          "product-name": "TreeSitterYAMLRunestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "runestone",
+          "product-name": "Runestone",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "runestone",
+          "product-name": "TreeSitter",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
       "build-settings": {
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
@@ -39,6 +275,7 @@
         "ENABLE_PREVIEWS": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_KEY_NSFaceIDUsageDescription": "Face ID unlocks your Secure Enclave SSH key to sign in to your Home Assistant server.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]": "YES",
@@ -57,13 +294,13 @@
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
-        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx xros xrsimulator",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
         "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
-        "TARGETED_DEVICE_FAMILY": "1,2,7",
+        "TARGETED_DEVICE_FAMILY": "1,2",
       },
     },
   ],

@@ -10,12 +10,35 @@ final class EditorController {
     var text: String { textView?.text ?? "" }
 }
 
+/// A file's text with its syntax-highlighting state already built.
+struct EditorDocument: @unchecked Sendable {
+    // `TextViewState` isn't Sendable, but it's handed over once from the background task that built it and is
+    // only used on the main actor afterwards.
+    let state: TextViewState
+    let language: LanguageCatalog.Entry?
+
+    /// Builds the Runestone state, including the full Tree-sitter parse, off the main thread so opening a
+    /// multi-megabyte file (e.g. `.storage/core.entity_registry`) doesn't freeze the UI.
+    static func prepare(text: String, fileName: String) async -> EditorDocument {
+        await Task.detached(priority: .userInitiated) {
+            let language = LanguageCatalog.entry(forFileName: fileName, contents: text)
+            let state = if let language {
+                TextViewState(text: text, language: language.language(), languageProvider: CatalogLanguageProvider())
+            } else {
+                TextViewState(text: text)
+            }
+            return EditorDocument(state: state, language: language)
+        }.value
+    }
+}
+
 /// SwiftUI wrapper around Runestone's `TextView`.
 ///
-/// The text is loaded once at creation; Runestone owns it from then on. Read it back via ``EditorController``.
+/// The document arrives as a prepared `TextViewState` (see ``EditorDocument/prepare(text:fileName:)``) so the
+/// Tree-sitter parse happens off the main thread. Runestone owns the text from then on; read it back via
+/// ``EditorController``.
 struct RunestoneEditor: UIViewRepresentable {
-    let initialText: String
-    let language: TreeSitterLanguage?
+    let state: TextViewState
     let controller: EditorController
     var lineWrapping = true
     var onChange: () -> Void
@@ -46,11 +69,6 @@ struct RunestoneEditor: UIViewRepresentable {
         textView.spellCheckingType = .no
         textView.inputAccessoryView = KeyboardAccessory(textView: textView)
 
-        let state = if let language {
-            TextViewState(text: initialText, language: language, languageProvider: context.coordinator.languageProvider)
-        } else {
-            TextViewState(text: initialText)
-        }
         textView.setState(state)
 
         controller.textView = textView
@@ -66,7 +84,6 @@ struct RunestoneEditor: UIViewRepresentable {
 
     final class Coordinator: NSObject, TextViewDelegate {
         var onChange: () -> Void
-        let languageProvider = CatalogLanguageProvider()
 
         init(onChange: @escaping () -> Void) {
             self.onChange = onChange

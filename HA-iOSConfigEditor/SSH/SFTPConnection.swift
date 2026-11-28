@@ -119,7 +119,7 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
     func listDirectory(_ path: String) async throws -> [RemoteItem] {
         try await run { [self] in
             let sftp = try requireSFTP()
-            let handle = try SFTPOpen(sftp: sftp, filename: path, flags: [], mode: .serverDefault, openType: .directory)
+            let handle = try open(path, flags: [], mode: .serverDefault, type: .directory)
             defer { try? SFTPCloseHandle(handle: handle) }
 
             var items: [RemoteItem] = []
@@ -156,8 +156,7 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
     /// Reads a UTF-8 text file and returns its contents with a stamp for later conflict detection.
     func readTextFile(_ path: String) async throws -> (text: String, stamp: RemoteFileStamp) {
         try await run { [self] in
-            let sftp = try requireSFTP()
-            let handle = try SFTPOpen(sftp: sftp, filename: path, flags: .read, mode: .serverDefault, openType: .file)
+            let handle = try open(path, flags: .read, mode: .serverDefault, type: .file)
             defer { try? SFTPCloseHandle(handle: handle) }
 
             let attributes = try SFTPFStat(handle: handle)
@@ -183,41 +182,57 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
     /// Saves `text` to `path`.
     ///
     /// Regular files are written to a temporary sibling and renamed over the original, so a dropped connection can't
-    /// leave Home Assistant with a half-written `configuration.yaml`. The original's permissions are kept.
-    /// Symlinks are written in place so the link itself survives.
+    /// leave Home Assistant with a half-written `configuration.yaml`. Before the rename, the temporary file is given
+    /// the original's permission bits (and owner/group where the server allows), because the mode sent at creation
+    /// is reduced by the server's umask. Symlinks are written in place so the link itself survives.
     ///
-    /// - Parameter expected: The stamp from when the file was opened. If the file has changed since, throws
-    ///   ``SFTPConnectionError/modifiedOnServer``. Pass `nil` to overwrite regardless.
+    /// - Parameter expected: The stamp from when the file was opened. If the file has changed or disappeared since,
+    ///   throws ``SFTPConnectionError/modifiedOnServer``. Pass `nil` to overwrite regardless; if the file was
+    ///   deleted, it is created again.
     @discardableResult
     func writeTextFile(_ path: String, text: String, expected: RemoteFileStamp?) async throws -> RemoteFileStamp {
         try await run { [self] in
             let sftp = try requireSFTP()
             let data = Data(text.utf8)
 
-            let current = try SFTPStat(sftp: sftp, path: path, statType: .stat)
-            if let expected,
-               expected != RemoteFileStamp(size: current.fileSize, modificationTime: current.modificationTime) {
-                throw SFTPConnectionError.modifiedOnServer
+            let current: LibSSH2SFTPAttributes?
+            do {
+                current = try SFTPStat(sftp: sftp, path: path, statType: .stat)
+            } catch where Self.isNoSuchFile(error, sftp: sftp) {
+                current = nil
+            }
+            if let expected {
+                guard let current,
+                      expected == RemoteFileStamp(size: current.fileSize, modificationTime: current.modificationTime)
+                else { throw SFTPConnectionError.modifiedOnServer }
             }
 
-            let linkAttributes = try SFTPStat(sftp: sftp, path: path, statType: .linkStat)
-            if Self.fileType(linkAttributes) == .symbolicLink {
-                return try Self.write(data, to: path, sftp: sftp, flags: [.write, .truncate], mode: .serverDefault)
-            } else {
-                let mode = LibSSH2SFTPPOSIXPermissions(rawValue: current.permissions.rawValue & 0o7777)
-                let directory = (path as NSString).deletingLastPathComponent
-                let name = (path as NSString).lastPathComponent
-                let temporaryPath = Self.join(directory, ".\(name).haedit-\(UUID().uuidString.prefix(8))")
+            if current != nil,
+               Self.fileType(try SFTPStat(sftp: sftp, path: path, statType: .linkStat)) == .symbolicLink {
+                return try write(data, to: path, flags: [.write, .truncate], mode: .serverDefault, restoring: nil)
+            }
 
-                do {
-                    // Rename keeps the inode, so this stamp still describes the file at `path` afterwards.
-                    let stamp = try Self.write(data, to: temporaryPath, sftp: sftp, flags: [.write, .create, .exclusive], mode: mode)
-                    try Self.replace(path, with: temporaryPath, sftp: sftp)
-                    return stamp
-                } catch {
-                    try? SFTPUnlink(sftp: sftp, filename: temporaryPath)
-                    throw error
-                }
+            let directory = (path as NSString).deletingLastPathComponent
+            let name = (path as NSString).lastPathComponent
+            let temporaryPrefix = ".\(name).haedit-"
+            let temporaryPath = Self.join(directory, temporaryPrefix + UUID().uuidString.prefix(8))
+            let mode = current.flatMap { $0.flags.contains(.permissions) ? Self.permissionBits($0) : nil }
+
+            do {
+                // Rename keeps the inode, so this stamp still describes the file at `path` afterwards.
+                let stamp = try write(
+                    data,
+                    to: temporaryPath,
+                    flags: [.write, .create, .exclusive],
+                    mode: mode ?? .serverDefault,
+                    restoring: current
+                )
+                try Self.replace(path, with: temporaryPath, sftp: sftp)
+                removeStaleTemporaryFiles(in: directory, prefix: temporaryPrefix, sftp: sftp)
+                return stamp
+            } catch {
+                try? SFTPUnlink(sftp: sftp, filename: temporaryPath)
+                throw error
             }
         }
     }
@@ -278,16 +293,42 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
         return "SHA256:\(base64)"
     }
 
+    /// Opens `path`, reporting a dead connection as the session error rather than as an SFTP status.
+    ///
+    /// SwiftSFTP's `SFTPOpen` always wraps a failure as `.sftp(status:)`, even when the cause was a socket error,
+    /// and the SFTP status it reports is then stale. The session's last errno tells the two apart.
+    private func open(
+        _ path: String,
+        flags: LibSSH2SFTPFileOpenFlags,
+        mode: LibSSH2SFTPPOSIXPermissions,
+        type: LibSSH2SFTPOpenType
+    ) throws -> LibSSH2SFTPHandle {
+        let sftp = try requireSFTP()
+        do {
+            return try SFTPOpen(sftp: sftp, filename: path, flags: flags, mode: mode, openType: type)
+        } catch {
+            if let session {
+                let sessionError = SessionLastErrno(session: session)
+                if case .sftpProtocol = sessionError {} else if sessionError.libssh2Code != 0 {
+                    throw sessionError
+                }
+            }
+            throw error
+        }
+    }
+
     /// Writes `data` and returns the stamp of exactly what was written, read from the open handle so a
     /// concurrent writer replacing `path` afterwards can't be mistaken for this save.
-    private static func write(
+    ///
+    /// - Parameter original: Attributes to copy onto the new file (permission bits, and owner/group when allowed).
+    private func write(
         _ data: Data,
         to path: String,
-        sftp: LibSSH2SFTP,
         flags: LibSSH2SFTPFileOpenFlags,
-        mode: LibSSH2SFTPPOSIXPermissions
+        mode: LibSSH2SFTPPOSIXPermissions,
+        restoring original: LibSSH2SFTPAttributes?
     ) throws -> RemoteFileStamp {
-        let handle = try SFTPOpen(sftp: sftp, filename: path, flags: flags, mode: mode, openType: .file)
+        let handle = try open(path, flags: flags, mode: mode, type: .file)
         defer { try? SFTPCloseHandle(handle: handle) }
 
         var offset = 0
@@ -295,11 +336,57 @@ nonisolated final class SFTPConnection: @unchecked Sendable {
             let written = try SFTPWrite(handle: handle, data: data[offset ..< min(offset + 32 * 1024, data.count)])
             offset += written
         }
-        // Not every server supports the fsync extension; the rename below is what makes the save safe.
+
+        if let original {
+            if original.flags.contains(.permissions) {
+                try SFTPFSetStat(
+                    handle: handle,
+                    attributes: LibSSH2SFTPAttributes(flags: .permissions, permissions: Self.permissionBits(original))
+                )
+            }
+            if original.flags.contains(.uidGID) {
+                // Only root (or the owner, for the group) may change these; keep going if the server refuses.
+                try? SFTPFSetStat(
+                    handle: handle,
+                    attributes: LibSSH2SFTPAttributes(flags: .uidGID, uid: original.uid, gid: original.gid)
+                )
+            }
+        }
+
+        // Not every server supports the fsync extension; the rename is what makes the save safe.
         try? SFTPFSync(handle: handle)
 
         let written = try SFTPFStat(handle: handle)
         return RemoteFileStamp(size: written.fileSize, modificationTime: written.modificationTime)
+    }
+
+    /// Deletes temporary files left by earlier saves that were cut off before their rename. Best effort.
+    private func removeStaleTemporaryFiles(in directory: String, prefix: String, sftp: LibSSH2SFTP) {
+        guard let handle = try? open(directory, flags: [], mode: .serverDefault, type: .directory) else { return }
+        var stale: [String] = []
+        while let entry = try? SFTPReadDir(handle: handle, maximumNameLength: 4096), !entry.name.isEmpty {
+            if entry.name.hasPrefix(prefix) { stale.append(entry.name) }
+        }
+        try? SFTPCloseHandle(handle: handle)
+        for name in stale {
+            try? SFTPUnlink(sftp: sftp, filename: Self.join(directory, name))
+        }
+    }
+
+    private static func permissionBits(_ attributes: LibSSH2SFTPAttributes) -> LibSSH2SFTPPOSIXPermissions {
+        LibSSH2SFTPPOSIXPermissions(rawValue: attributes.permissions.rawValue & 0o7777)
+    }
+
+    /// Whether a failed path operation means the path doesn't exist (as opposed to a lost connection).
+    private static func isNoSuchFile(_ error: Error, sftp: LibSSH2SFTP) -> Bool {
+        switch error as? LibSSH2Error {
+        case .sftp(let status):
+            status == .noSuchFile
+        case .sftpProtocol:
+            SFTPLastError(sftp: sftp) == .noSuchFile
+        default:
+            false
+        }
     }
 
     /// Atomically replaces `path` with `temporaryPath`, preferring OpenSSH's posix-rename extension.

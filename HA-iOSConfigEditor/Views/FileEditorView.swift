@@ -8,7 +8,7 @@ struct FileEditorView: View {
 
     private enum Phase {
         case loading
-        case loaded(text: String, language: LanguageCatalog.Entry?)
+        case loaded(EditorDocument)
         case failed(String)
     }
 
@@ -67,10 +67,9 @@ struct FileEditorView: View {
             } actions: {
                 Button("Try Again") { reload() }
             }
-        case .loaded(let text, let language):
+        case .loaded(let document):
             RunestoneEditor(
-                initialText: text,
-                language: language?.language(),
+                state: document.state,
                 controller: controller,
                 lineWrapping: lineWrapping,
                 onChange: { if !isDirty { isDirty = true } }
@@ -101,9 +100,9 @@ struct FileEditorView: View {
         ToolbarItem(placement: .secondaryAction) {
             Toggle("Wrap Lines", systemImage: "text.word.spacing", isOn: $lineWrapping)
         }
-        if case .loaded(_, let language) = phase {
+        if case .loaded(let document) = phase {
             ToolbarItem(placement: .secondaryAction) {
-                Text(language?.name ?? "Plain Text")
+                Text(document.language?.name ?? "Plain Text")
             }
         }
     }
@@ -114,7 +113,7 @@ struct FileEditorView: View {
         do {
             let (text, stamp) = try await session.withReconnect { try await $0.readTextFile(item.path) }
             self.stamp = stamp
-            phase = .loaded(text: text, language: LanguageCatalog.entry(forFileName: item.name, contents: text))
+            phase = .loaded(await EditorDocument.prepare(text: text, fileName: item.name))
         } catch {
             phase = .failed(RemoteSession.describe(error))
         }
@@ -134,8 +133,15 @@ struct FileEditorView: View {
         let text = controller.text
         let expected = force ? nil : stamp
         do {
-            stamp = try await session.withReconnect {
-                try await $0.writeTextFile(item.path, text: text, expected: expected)
+            stamp = try await session.withReconnect { connection in
+                try await connection.writeTextFile(item.path, text: text, expected: expected)
+            } retry: { connection in
+                // The connection may have dropped after the first attempt's rename but before its reply; then the
+                // file already holds this text and retrying with the old stamp would report a false conflict.
+                if let landed = try? await connection.readTextFile(item.path), landed.text == text {
+                    return landed.stamp
+                }
+                return try await connection.writeTextFile(item.path, text: text, expected: expected)
             }
             // Only clear the flag if nothing was typed while the save was in flight.
             if controller.text == text { isDirty = false }

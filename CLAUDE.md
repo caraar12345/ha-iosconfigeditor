@@ -26,8 +26,8 @@ Remote: `git@github.com:caraar12345/ha-iosconfigeditor.git` (public). Issues are
 | `SSH/SSHWire.swift` | SSH wire encoding for the Secure Enclave key: public key blob, `mpint`, ECDSA signature blob. |
 | `Support/Keychain.swift` | Generic-password Keychain helper (`WhenUnlockedThisDeviceOnly`). |
 | `Model/ServerProfile.swift` | Server profiles + `ServerStore` (JSON in Application Support; passwords in Keychain). |
-| `Model/RemoteSession.swift` | Per-server connection state for the UI, host-key trust flow, reconnect-once on dropped sessions. |
-| `Editor/` | `RunestoneEditor` (UIViewRepresentable + keyboard accessory), `LanguageCatalog` (all 51 grammars, extension/JSON sniffing, injection provider). |
+| `Model/RemoteSession.swift` | Per-server connection state for the UI, host-key trust flow, silent reconnect-once on dropped sessions. |
+| `Editor/` | `RunestoneEditor` (UIViewRepresentable + keyboard accessory), `EditorDocument` (builds the `TextViewState` off the main thread), `LanguageCatalog` (all 51 grammars, extension/JSON sniffing, injection provider). |
 | `Views/` | Server list/form, keys, directory browser, file editor. |
 
 ## Key design decisions (don't undo without reason)
@@ -39,16 +39,31 @@ Remote: `git@github.com:caraar12345/ha-iosconfigeditor.git` (public). Issues are
   so the callback returns only the RFC 5656 blob `mpint r || mpint s` (not the outer
   `string(alg) || string(blob)`). CryptoKit's `signature(for:)` already hashes with SHA-256.
 - **Saves:** write `.<name>.haedit-<id>` next to the file, then `posix-rename` over it (falls back to
-  `SFTPRename` with overwrite/atomic/native), keeping the original's permission bits. Symlinks are
-  written in place so the link survives. A `RemoteFileStamp` (size + mtime) taken at open detects
-  edits made on the server since; the user can overwrite, reload or cancel. The stamp a save returns
-  is read from the written file's own handle (`SFTPFStat`) before the rename, never by stat-ing the
-  path afterwards, which could pick up another writer's version.
+  `SFTPRename` with overwrite/atomic/native). Before the rename, `SFTPFSetStat` copies the original's
+  permission bits onto the temp file (the mode sent at creation is cut by the server's umask) and
+  tries to copy owner/group (only root may, so that failure is ignored). Symlinks are written in place
+  so the link survives. A `RemoteFileStamp` (size + mtime) taken at open detects edits made on the
+  server since; the user can overwrite, reload or cancel. A forced overwrite recreates a file deleted
+  on the server. The stamp a save returns is read from the written file's own handle before the
+  rename, never by stat-ing the path afterwards, which could pick up another writer's version. Each
+  save also deletes `.<name>.haedit-*` files left by earlier interrupted saves.
+- **Lost connection vs SFTP error:** SwiftSFTP reports SFTP status failures from path calls (`SFTPStat`,
+  `SFTPRename`, …) as `LibSSH2Error.sftpProtocol`, and `SFTPOpen` always wraps a failure as
+  `.sftp(status:)`, even when the socket died. `SFTPConnection.open` checks `SessionLastErrno` so a
+  dead socket surfaces as a transport error. `RemoteSession.isConnectionLost` treats only socket,
+  timeout and channel errors as lost. Only those trigger `withReconnect`'s single silent reconnect,
+  which doesn't touch `state` (screens stay put) and is shared between concurrent callers (one Face
+  ID prompt). Saves pass a `retry:` step that first checks whether the interrupted attempt already
+  landed.
 - **Persistence is transactional:** `ServerStore` and `IdentityStore` write the new collection to disk
   first and only then update memory, and they throw on failure. Creating an identity stores its
   Keychain secrets first and deletes them again if anything fails. `Keychain.set` updates in place
   (`SecItemUpdate`, falling back to `SecItemAdd`), so a failed write never loses the old secret. The
-  UI shows these errors rather than dismissing.
+  UI shows these errors rather than dismissing. The server form only writes the password if the field
+  changed (a failed Keychain read never becomes an empty password), and restores the old one if the
+  profile then fails to save. A key a server still uses can't be deleted.
+- **Large files:** `EditorDocument.prepare` builds the `TextViewState`, including the full Tree-sitter
+  parse, in a detached task. Never build it in `makeUIView`.
 - **Host keys:** trust-on-first-use, `SHA256:` fingerprint (same format as `ssh-keygen -lf`), stored on
   the `ServerProfile`; a mismatch refuses to connect.
 - **Secrets** (passwords, private keys, Secure Enclave key handles) only in the Keychain, never in
@@ -92,5 +107,10 @@ Dependencies:
   `AuthorizedKeysFile` and `PidFile` in a temp dir, `StrictModes no`, `UsePAM no`,
   `Subsystem sftp /usr/libexec/sftp-server`). Then drive `SFTPConnection` with a software
   `P256.Signing.PrivateKey` via `.externalSigner` (same code path as the Secure Enclave) using the
-  `RunCodeSnippet` tool. Stop the sshd afterwards.
+  `RunCodeSnippet` tool. Start sshd with an **absolute** `-f` path, stop it with
+  `pkill -f <absolute config path>`, and confirm with `lsof -iTCP:<port> -sTCP:LISTEN` that the port
+  is free. A relative `-f` path won't match the pattern, and the server keeps running. Snippets can't
+  launch processes (`Process` isn't available on iOS), and tool calls run one after another. To drop the
+  connection mid-test, start a background `nohup sh -c …` watcher before the snippet and coordinate
+  through marker files in the test directory.
 - No test target yet (tracked as a follow-up). Use Swift Testing when adding one.

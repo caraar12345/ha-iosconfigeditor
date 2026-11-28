@@ -8,6 +8,8 @@ struct ServerFormView: View {
 
     @State private var server: ServerProfile
     @State private var password = ""
+    /// The password as stored when the form opened, or `.failure` if it couldn't be read.
+    @State private var storedPassword: Result<String?, Error> = .success(nil)
     @State private var showingKeys = false
     @State private var errorMessage: String?
     private let isNew: Bool
@@ -94,27 +96,57 @@ struct ServerFormView: View {
             .sheet(isPresented: $showingKeys) {
                 NavigationStack { KeysView() }
             }
-            .alert("Couldn't Save Server", isPresented: .constant(errorMessage != nil), presenting: errorMessage) { _ in
+            .alert("Server Settings", isPresented: .constant(errorMessage != nil), presenting: errorMessage) { _ in
                 Button("OK") { errorMessage = nil }
             } message: { message in
                 Text(message)
             }
             .onAppear {
-                password = (try? Keychain.string(for: server.passwordAccount)) ?? ""
+                storedPassword = Result { try Keychain.string(for: server.passwordAccount) }
+                switch storedPassword {
+                case .success(let stored):
+                    password = stored ?? ""
+                case .failure(let error):
+                    // Don't show an empty field as if it were the real password; saving it would erase it.
+                    errorMessage = "Couldn't read the saved password, so it will be kept unless you type a new one. \(RemoteSession.describe(error))"
+                }
             }
         }
     }
 
-    /// Stores the password first: if that fails the profile isn't saved and the form stays open for a retry.
+    /// Whether the password field holds something new to store. If the saved password couldn't be read, only a
+    /// non-empty entry counts, so an unreadable password is never overwritten with an empty one.
+    private var passwordChanged: Bool {
+        switch storedPassword {
+        case .success(let stored): password != (stored ?? "")
+        case .failure: !password.isEmpty
+        }
+    }
+
+    /// Stores a changed password, then the profile. If the profile can't be saved, the previous password is put
+    /// back so the Keychain and the profile stay consistent; the form stays open for a retry.
     private func save() {
         if server.startPath.isEmpty { server.startPath = "/" }
+        let account = server.passwordAccount
+        let writesPassword = server.authentication == .password && passwordChanged
         do {
-            if server.authentication == .password {
-                try Keychain.set(password, for: server.passwordAccount)
+            if writesPassword {
+                try Keychain.set(password, for: account)
             }
-            try servers.upsert(server)
+            do {
+                try servers.upsert(server)
+            } catch {
+                if writesPassword, case .success(let previous) = storedPassword {
+                    if let previous {
+                        try? Keychain.set(previous, for: account)
+                    } else {
+                        Keychain.delete(account)
+                    }
+                }
+                throw error
+            }
             if server.authentication != .password {
-                Keychain.delete(server.passwordAccount)
+                Keychain.delete(account)
             }
             dismiss()
         } catch {

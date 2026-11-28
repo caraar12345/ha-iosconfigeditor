@@ -3,6 +3,7 @@ import SwiftUI
 /// Lists SSH keys and creates new ones: Secure Enclave, generated Ed25519, or pasted.
 struct KeysView: View {
     @Environment(IdentityStore.self) private var identities
+    @Environment(ServerStore.self) private var servers
     @Environment(\.dismiss) private var dismiss
 
     private enum NewKey: Identifiable {
@@ -38,6 +39,17 @@ struct KeysView: View {
             }
             .onDelete { offsets in
                 let doomed = offsets.map { identities.identities[$0] }
+                // Refuse to delete a key a server still signs in with; that server could no longer connect.
+                let inUse = doomed.compactMap { identity -> String? in
+                    let users = servers.servers.filter { $0.authentication == .identity(identity.id) }.map(\.name)
+                    guard !users.isEmpty else { return nil }
+                    return "“\(identity.name)” is used by \(users.formatted(.list(type: .and)))."
+                }
+                guard inUse.isEmpty else {
+                    errorMessage = inUse.joined(separator: "\n")
+                        + "\n\nEdit those servers to use another key or a password first."
+                    return
+                }
                 do {
                     for identity in doomed { try identities.delete(identity) }
                 } catch {

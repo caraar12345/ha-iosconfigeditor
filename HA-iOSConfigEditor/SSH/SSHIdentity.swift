@@ -37,6 +37,7 @@ enum SSHIdentityError: LocalizedError {
     case secureEnclaveUnavailable
     case invalidPrivateKey
     case missingSecret
+    case identityNotFound
 
     var errorDescription: String? {
         switch self {
@@ -46,6 +47,8 @@ enum SSHIdentityError: LocalizedError {
             "That doesn't look like a private key SSH can use, or the passphrase is wrong. Paste the whole file including the BEGIN/END lines."
         case .missingSecret:
             "The key's secret material is missing from the Keychain. Delete this key and create it again."
+        case .identityNotFound:
+            "The SSH key this server signs in with has been deleted. Edit the server and choose another key or a password."
         }
     }
 }

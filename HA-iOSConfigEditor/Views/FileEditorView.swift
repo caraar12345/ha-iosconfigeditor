@@ -1,0 +1,149 @@
+import Runestone
+import SwiftUI
+
+/// Opens a remote text file in Runestone and saves it back over SFTP.
+struct FileEditorView: View {
+    let item: RemoteItem
+    let session: RemoteSession
+
+    private enum Phase {
+        case loading
+        case loaded(text: String, language: LanguageCatalog.Entry?)
+        case failed(String)
+    }
+
+    @State private var phase = Phase.loading
+    @State private var stamp: RemoteFileStamp?
+    @State private var controller = EditorController()
+    @State private var isDirty = false
+    @State private var isSaving = false
+    @State private var lineWrapping = true
+    @State private var saveError: String?
+    @State private var showingConflict = false
+    @State private var confirmingDiscard = false
+    @State private var loadID = UUID()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        content
+            .navigationTitle(item.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(isDirty)
+            .toolbar { toolbar }
+            .task(id: loadID) { await load() }
+            .alert("Couldn't Save", isPresented: .constant(saveError != nil), presenting: saveError) { _ in
+                Button("OK") { saveError = nil }
+            } message: { message in
+                Text(message)
+            }
+            .alert("File Changed on Server", isPresented: $showingConflict) {
+                Button("Overwrite", role: .destructive) { Task { await save(force: true) } }
+                Button("Discard My Changes and Reload", role: .destructive) { reload() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(item.name) was modified since you opened it, perhaps from the Home Assistant UI or another editor.")
+            }
+            .confirmationDialog("Discard unsaved changes?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                Button("Save and Close") {
+                    Task {
+                        if await save(force: false) { dismiss() }
+                    }
+                }
+                Button("Discard Changes", role: .destructive) { dismiss() }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .loading:
+            ProgressView("Opening \(item.name)…")
+        case .failed(let message):
+            ContentUnavailableView {
+                Label("Couldn't Open File", systemImage: "doc.questionmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Try Again") { reload() }
+            }
+        case .loaded(let text, let language):
+            RunestoneEditor(
+                initialText: text,
+                language: language?.language(),
+                controller: controller,
+                lineWrapping: lineWrapping,
+                onChange: { if !isDirty { isDirty = true } }
+            )
+            .id(loadID)
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if isDirty {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Back", systemImage: "chevron.backward") { confirmingDiscard = true }
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            if isSaving {
+                ProgressView()
+            } else {
+                Button("Save", systemImage: "square.and.arrow.down") {
+                    Task { await save(force: false) }
+                }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!isDirty)
+            }
+        }
+        ToolbarItem(placement: .secondaryAction) {
+            Toggle("Wrap Lines", systemImage: "text.word.spacing", isOn: $lineWrapping)
+        }
+        if case .loaded(_, let language) = phase {
+            ToolbarItem(placement: .secondaryAction) {
+                Text(language?.name ?? "Plain Text")
+            }
+        }
+    }
+
+    private func load() async {
+        phase = .loading
+        isDirty = false
+        do {
+            let (text, stamp) = try await session.withReconnect { try await $0.readTextFile(item.path) }
+            self.stamp = stamp
+            phase = .loaded(text: text, language: LanguageCatalog.entry(forFileName: item.name, contents: text))
+        } catch {
+            phase = .failed(RemoteSession.describe(error))
+        }
+    }
+
+    private func reload() {
+        loadID = UUID()
+    }
+
+    /// - Returns: `true` if the file was saved.
+    @discardableResult
+    private func save(force: Bool) async -> Bool {
+        guard case .loaded = phase else { return false }
+        isSaving = true
+        defer { isSaving = false }
+
+        let text = controller.text
+        let expected = force ? nil : stamp
+        do {
+            stamp = try await session.withReconnect {
+                try await $0.writeTextFile(item.path, text: text, expected: expected)
+            }
+            // Only clear the flag if nothing was typed while the save was in flight.
+            if controller.text == text { isDirty = false }
+            return true
+        } catch SFTPConnectionError.modifiedOnServer {
+            showingConflict = true
+        } catch {
+            saveError = RemoteSession.describe(error)
+        }
+        return false
+    }
+}
